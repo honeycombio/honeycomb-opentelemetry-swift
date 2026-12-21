@@ -96,7 +96,10 @@ final class SmokeTestUITests: XCTestCase {
             for (useAsync, asyncStr) in [(true, "async"), (false, "callback")] {
                 for (useRequestObject, requestStr) in [(true, "obj"), (false, "url")] {
                     for (useTaskDelegate, taskStr) in [(true, "-task"), (false, "")] {
-                        for (useSessionDelegate, sessionStr) in [(true, "-session"), (false, "")] {
+                        // URLSession.shared can't have a session delegate, so it's a third option here.
+                        for (useSessionDelegate, useSharedSession, sessionStr) in [
+                            (true, false, "-session"), (false, true, "-shared"), (false, false, ""),
+                        ] {
                             if useAsync && useTaskDelegate {
                                 // The await/async API doesn't allow passing in a delegate.
                                 continue
@@ -112,6 +115,7 @@ final class SmokeTestUITests: XCTestCase {
                             app.setToggle("useRequestObject", to: useRequestObject)
                             app.setToggle("useTaskDelegate", to: useTaskDelegate)
                             app.setToggle("useSessionDelegate", to: useSessionDelegate)
+                            app.setToggle("useSharedSession", to: useSharedSession)
 
                             // Make sure that the request is configured correctly.
                             let requestID =

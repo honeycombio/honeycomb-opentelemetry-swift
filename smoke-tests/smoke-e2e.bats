@@ -236,43 +236,58 @@ mk_diag_attr() {
   actual=$(attribute_for_span_key "io.honeycomb.urlsession" GET request-id string | sort)
   expected='"data-async-obj"
 "data-async-obj-session"
+"data-async-obj-shared"
 "data-async-url"
 "data-async-url-session"
+"data-async-url-shared"
 "data-callback-obj"
 "data-callback-obj-session"
+"data-callback-obj-shared"
 "data-callback-obj-task"
 "data-callback-obj-task-session"
+"data-callback-obj-task-shared"
 "data-callback-url"
 "data-callback-url-session"
+"data-callback-url-shared"
 "data-callback-url-task"
 "data-callback-url-task-session"
+"data-callback-url-task-shared"
 "download-async-obj"
 "download-async-obj-session"
+"download-async-obj-shared"
 "download-async-url"
 "download-async-url-session"
+"download-async-url-shared"
 "download-callback-obj"
 "download-callback-obj-session"
+"download-callback-obj-shared"
 "download-callback-obj-task"
 "download-callback-obj-task-session"
+"download-callback-obj-task-shared"
 "download-callback-url"
 "download-callback-url-session"
+"download-callback-url-shared"
 "download-callback-url-task"
 "download-callback-url-task-session"
+"download-callback-url-task-shared"
 "upload-async-obj"
 "upload-async-obj-session"
+"upload-async-obj-shared"
 "upload-callback-obj"
 "upload-callback-obj-session"
+"upload-callback-obj-shared"
 "upload-callback-obj-task"
-"upload-callback-obj-task-session"'
+"upload-callback-obj-task-session"
+"upload-callback-obj-task-shared"'
   assert_lines_match_exactly "$actual" "$expected"
 }
 
 @test "URLSession attributes are correct" {
   result=$(attribute_for_span_key "io.honeycomb.urlsession" GET http.response.status_code int | uniq -c)
-  assert_equal "$result" '  30 "200"'
+  assert_equal "$result" '  45 "200"'
 
   result=$(attribute_for_span_key "io.honeycomb.urlsession" GET server.address string | uniq -c)
-  assert_equal "$result" '  30 "localhost"'
+  assert_equal "$result" '  45 "localhost"'
 }
 
 # Spans from the URLSession scope whose url.full contains a string.
