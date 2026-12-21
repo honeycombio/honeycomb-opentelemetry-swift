@@ -35,6 +35,11 @@ extension URLSessionTask {
                 if #available(tvOS 16.0, iOS 15, macOS 12, watchOS 8, *) {
                     if self.delegate != nil {
                         self.delegate = ProxyURLSessionTaskDelegate(self.delegate)
+                    } else if sessionHasNoDelegate {
+                        // URLSession.shared, and sessions made before Honeycomb was configured,
+                        // never went through the swizzled initializer, so no proxy would hear this
+                        // task finish. A task delegate is the only way left to end its span.
+                        self.delegate = ProxyURLSessionTaskDelegate(nil)
                     }
                 }
             }
@@ -42,6 +47,19 @@ extension URLSessionTask {
 
         // Because the methods were swapped, this calls the original method.
         return _instrumented_resume()
+    }
+
+    /// True if the session that made this task has no delegate.
+    ///
+    /// URLSessionTask has no public property for its session, so this reads the private `session`
+    /// key, as opentelemetry-swift's URLSession instrumentation also does. It checks for the getter
+    /// first, because reading a key that doesn't exist raises an exception, and assumes the session
+    /// has a delegate if the getter is gone.
+    private var sessionHasNoDelegate: Bool {
+        guard responds(to: NSSelectorFromString("session")) else {
+            return false
+        }
+        return (value(forKey: "session") as? URLSession)?.delegate == nil
     }
 
     static func swizzle() {

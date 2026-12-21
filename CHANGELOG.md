@@ -2,6 +2,8 @@ Honeycomb OpenTelemetry SDK Changelog
 
 ## v.Next
 
+* fix: End and export `URLSession` spans for requests made through `URLSession.shared` without a task delegate, such as `URLSession.shared.data(for:)` and `URLSession.shared.dataTask(with:completionHandler:)`. Previously these spans were started but never ended, so they were never sent.
+
 ## 2.7.0
 
 * feat: Add `setURLSessionRequestFilter` to choose which requests Honeycomb's URLSession instrumentation traces, for example to keep a third-party SDK's traffic out of your traces.
