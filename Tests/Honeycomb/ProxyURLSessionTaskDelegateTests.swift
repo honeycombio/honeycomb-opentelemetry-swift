@@ -165,45 +165,6 @@ final class ProxyURLSessionTaskDelegateTests: XCTestCase {
         XCTAssertIdentical(proxy.forwardingTarget(for: selector) as? NSObject, wrapped)
     }
 
-    /// Which tasks resume() sets a proxy on. Setting one where URLSession does not allow it raises
-    /// an exception, and setting one where the session delegate receives the callbacks stops the
-    /// app's session delegate from receiving them.
-    @available(tvOS 16.0, iOS 15, macOS 12, watchOS 8, *)
-    func testNeedsTaskProxy() {
-        let url = URL(string: "https://example.com")!
-
-        let sharedTask = URLSession.shared.dataTask(with: url)
-        XCTAssertTrue(sharedTask.needsTaskProxy, "URLSession.shared, no task delegate")
-
-        let taskWithDelegate = URLSession.shared.dataTask(with: url)
-        taskWithDelegate.delegate = CompletingTaskDelegate()
-        XCTAssertTrue(taskWithDelegate.needsTaskProxy, "task with its own delegate")
-
-        let alreadyProxied = URLSession.shared.dataTask(with: url)
-        alreadyProxied.delegate = ProxyURLSessionTaskDelegate(nil)
-        XCTAssertFalse(alreadyProxied.needsTaskProxy, "task delegate is already a proxy")
-
-        let delegateSession = URLSession(
-            configuration: .ephemeral,
-            delegate: CompletingTaskDelegate(),
-            delegateQueue: nil
-        )
-        defer { delegateSession.invalidateAndCancel() }
-        XCTAssertFalse(
-            delegateSession.dataTask(with: url).needsTaskProxy,
-            "session with a delegate"
-        )
-
-        let backgroundSession = URLSession(
-            configuration: .background(withIdentifier: "io.honeycomb.tests.\(UUID().uuidString)")
-        )
-        defer { backgroundSession.invalidateAndCancel() }
-        XCTAssertFalse(
-            backgroundSession.downloadTask(with: url).needsTaskProxy,
-            "background session"
-        )
-    }
-
     /// A wrapped delegate that implements didCompleteWithError must still be called.
     func testForwardsDidCompleteWithErrorToWrappedDelegate() {
         let wrapped = CompletingTaskDelegate()
@@ -231,10 +192,9 @@ final class ProxyURLSessionTaskDelegateErrorTests: XCTestCase {
 
     /// The provider is registered globally rather than just used locally because these tests have
     /// to keep working when they run after anything that calls Honeycomb.configure. That swizzles
-    /// URLSessionTask.resume for the rest of the process, so on resume below _instrumented_resume
-    /// builds its own span from the global provider and overwrites the one set here. Both are the
-    /// production path, but only a globally registered provider guarantees that whichever span
-    /// wins reaches this exporter.
+    /// URLSessionTask.resume for the rest of the process. _instrumented_resume then keeps the span
+    /// set here, because the task already has one, but a globally registered provider keeps these
+    /// tests independent of whether the swizzle is installed.
     override func setUp() {
         super.setUp()
         exporter = LockedExporter()
@@ -371,5 +331,129 @@ final class ProxyURLSessionTaskDelegateErrorTests: XCTestCase {
             XCTFail("cancelled task: span status is \(data.status), expected no error")
         }
         XCTAssertNil(data.attributes["error.type"])
+    }
+}
+
+/// Tests of the swizzled URLSessionTask.resume(), on tasks that fail to connect to a port nothing
+/// is listening on, as in ProxyURLSessionTaskDelegateErrorTests.
+@available(tvOS 15, iOS 15, macOS 12, watchOS 8, *)
+final class URLSessionTaskResumeTests: XCTestCase {
+    private var exporter: LockedExporter!
+    private var previousTracerProvider: TracerProvider?
+
+    /// Installs the swizzles unless an earlier test did, for example by calling Honeycomb.configure.
+    /// installNetworkInstrumentation exchanges method implementations, so calling it a second time
+    /// would undo the first call.
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let probe = URLSession(configuration: .ephemeral)
+        let installed = probe.delegate is ProxyURLSessionTaskDelegate
+        probe.invalidateAndCancel()
+        if !installed {
+            installNetworkInstrumentation(
+                options: try HoneycombOptions.Builder().setAPIKey("test-key").build()
+            )
+        }
+
+        exporter = LockedExporter()
+        previousTracerProvider = OpenTelemetry.instance.tracerProvider
+        OpenTelemetry.registerTracerProvider(
+            tracerProvider: TracerProviderBuilder()
+                .add(spanProcessor: SimpleSpanProcessor(spanExporter: exporter))
+                .build()
+        )
+    }
+
+    override func tearDown() {
+        if let previousTracerProvider {
+            OpenTelemetry.registerTracerProvider(tracerProvider: previousTracerProvider)
+        }
+        previousTracerProvider = nil
+        exporter = nil
+        super.tearDown()
+    }
+
+    /// A session made by Foundation's own initializer, with no proxy as its delegate, like a session
+    /// created before Honeycomb.configure. The swizzle is installed, so _init calls the original.
+    private func sessionWithoutProxy(_ configuration: URLSessionConfiguration) -> URLSession {
+        URLSession._init(configuration: configuration, delegate: nil, delegateQueue: nil)
+    }
+
+    private func exportedSpans(for url: URL) -> [SpanData] {
+        exporter.spans()
+            .filter {
+                $0.attributes[SemanticAttributes.urlFull.rawValue]
+                    == AttributeValue.string(url.absoluteString)
+            }
+    }
+
+    /// Waits until a span for the URL is exported, then returns all spans for it.
+    private func waitForSpans(for url: URL) -> [SpanData] {
+        let exported = expectation(description: "span exported")
+        let poll = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) {
+            [weak self] timer in
+            if self?.exportedSpans(for: url).isEmpty == false {
+                timer.invalidate()
+                exported.fulfill()
+            }
+        }
+        defer { poll.invalidate() }
+        wait(for: [exported], timeout: 10)
+        return exportedSpans(for: url)
+    }
+
+    /// The bug from AGENTO-836: URLSession.shared has no delegate, so without a proxy on the task
+    /// its span is never ended or exported.
+    func testEndsSpanForSharedSessionTask() {
+        let url = URL(string: "http://127.0.0.1:1/shared")!
+        URLSession.shared.dataTask(with: url) { _, _, _ in }.resume()
+
+        XCTAssertEqual(waitForSpans(for: url).count, 1)
+    }
+
+    /// Calling resume() on a running task must not set the task delegate again, which raises
+    /// "Cannot set task delegate after resumption", and must not start a second span.
+    func testSecondResumeOfRunningTaskKeepsOneSpan() throws {
+        let url = URL(string: "http://127.0.0.1:1/resumed-twice")!
+        let task = URLSession.shared.dataTask(with: url) { _, _, _ in }
+        task.delegate = CompletingTaskDelegate()
+        task.resume()
+        let betweenResumes = Date()
+        task.resume()
+
+        let spans = waitForSpans(for: url)
+        XCTAssertEqual(spans.count, 1)
+        // A span started by the second resume() would replace the first, which is never ended.
+        XCTAssertLessThanOrEqual(try XCTUnwrap(spans.first).startTime, betweenResumes)
+    }
+
+    /// Which tasks resume() sets a proxy on. Setting one where the session delegate receives the
+    /// callbacks stops the app's session delegate from receiving them, and setting one on a task in
+    /// a background session raises an exception.
+    func testNeedsTaskProxy() {
+        let url = URL(string: "https://example.com")!
+
+        XCTAssertTrue(
+            URLSession.shared.dataTask(with: url).needsTaskProxy,
+            "URLSession.shared, no task delegate"
+        )
+
+        let taskWithDelegate = URLSession.shared.dataTask(with: url)
+        taskWithDelegate.delegate = CompletingTaskDelegate()
+        XCTAssertTrue(taskWithDelegate.needsTaskProxy, "task with its own delegate")
+
+        let proxiedSession = URLSession(configuration: .ephemeral)
+        defer { proxiedSession.invalidateAndCancel() }
+        XCTAssertFalse(proxiedSession.dataTask(with: url).needsTaskProxy, "session with a proxy")
+
+        let backgroundSession = sessionWithoutProxy(
+            .background(withIdentifier: "io.honeycomb.tests.\(UUID().uuidString)")
+        )
+        defer { backgroundSession.invalidateAndCancel() }
+        XCTAssertNil(backgroundSession.delegate, "precondition: background session has no delegate")
+        XCTAssertFalse(
+            backgroundSession.downloadTask(with: url).needsTaskProxy,
+            "background session"
+        )
     }
 }

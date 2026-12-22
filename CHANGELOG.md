@@ -3,6 +3,10 @@ Honeycomb OpenTelemetry SDK Changelog
 ## v.Next
 
 * fix: End and export `URLSession` spans for tasks whose session has no delegate and that have no task delegate. This covers requests made through `URLSession.shared`, such as `URLSession.shared.data(for:)` and `URLSession.shared.dataTask(with:completionHandler:)`, and through sessions created without a delegate before `Honeycomb.configure`. Previously these spans were started but never ended, so they were not exported.
+* fix: Fix an `NSGenericException` crash ("Cannot set task delegate after resumption") when `resume()` is called again on a running `URLSessionTask` that has its own delegate. A second `resume()` also no longer replaces the task's span with a new one, which left the first span unended.
+* fix: Instrument task delegates on tvOS 15. Previously they were only instrumented on tvOS 16 and later.
+
+Task delegates require iOS 15, macOS 12, tvOS 15, or watchOS 8, so on earlier versions requests made through `URLSession.shared` still have no span ended.
 
 ## 2.7.0
 

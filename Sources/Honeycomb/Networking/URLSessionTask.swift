@@ -25,14 +25,14 @@ extension URLSessionTask {
     // A replacement for URLSessionTask.resume(), which captures the start of any network request.
     // swift-format-ignore
     @objc func _instrumented_resume() {
-        if let request = self.originalRequest {
+        if let request = self.originalRequest, isFirstResume {
             if shouldInstrument(request) {
                 let span = createSpan(from: request)
 
                 ProxyURLSessionTaskDelegate.setSpan(span, for: self)
 
                 // Task delegates require iOS 15 or later.
-                if #available(tvOS 16.0, iOS 15, macOS 12, watchOS 8, *), needsTaskProxy {
+                if #available(tvOS 15, iOS 15, macOS 12, watchOS 8, *), needsTaskProxy {
                     // The proxy ends the span and forwards calls to the task's existing
                     // delegate, if there is one.
                     self.delegate = ProxyURLSessionTaskDelegate(self.delegate)
@@ -42,6 +42,16 @@ extension URLSessionTask {
 
         // Because the methods were swapped, this calls the original method.
         return _instrumented_resume()
+    }
+
+    /// Whether this is the first `resume()` of the task, so that it has no span yet.
+    ///
+    /// `resume()` is also called on a task that is running, on one that was suspended after it
+    /// started, and on one that has completed or was cancelled. A new span would replace the span
+    /// that is in progress, which is then never ended, or would never be ended itself. URLSession
+    /// also raises an exception if the task delegate is set after the first `resume()`.
+    private var isFirstResume: Bool {
+        state == .suspended && ProxyURLSessionTaskDelegate.getSpan(for: self) == nil
     }
 
     /// Whether to set a `ProxyURLSessionTaskDelegate` as this task's delegate.
@@ -60,21 +70,13 @@ extension URLSessionTask {
     ///   This is the case for `URLSession.shared` and for sessions created without a delegate
     ///   before `Honeycomb.configure`. These tasks get a proxy as their delegate.
     ///
-    /// Two cases never get a proxy, because URLSession raises an exception when the task delegate
-    /// is set:
-    ///
-    /// - The task delegate is already a proxy. This happens when `resume()` is called again on a
-    ///   running task, and URLSession does not allow the delegate to change after the first
-    ///   `resume()`.
-    /// - The session is a background session, which does not support task delegates.
+    /// Tasks in a background session never get a proxy, because background sessions do not
+    /// support task delegates, and URLSession raises an exception if one is set.
     ///
     /// Sessions created with a delegate before `Honeycomb.configure` have no proxy, and their
     /// spans are still not ended.
-    @available(tvOS 16.0, iOS 15, macOS 12, watchOS 8, *)
+    @available(tvOS 15, iOS 15, macOS 12, watchOS 8, *)
     var needsTaskProxy: Bool {
-        if delegate is ProxyURLSessionTaskDelegate {
-            return false
-        }
         if delegate != nil {
             return true
         }
