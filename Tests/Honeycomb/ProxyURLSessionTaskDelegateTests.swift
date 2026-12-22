@@ -165,6 +165,45 @@ final class ProxyURLSessionTaskDelegateTests: XCTestCase {
         XCTAssertIdentical(proxy.forwardingTarget(for: selector) as? NSObject, wrapped)
     }
 
+    /// Which tasks resume() sets a proxy on. Setting one where URLSession does not allow it raises
+    /// an exception, and setting one where the session delegate receives the callbacks stops the
+    /// app's session delegate from receiving them.
+    @available(tvOS 16.0, iOS 15, macOS 12, watchOS 8, *)
+    func testNeedsTaskProxy() {
+        let url = URL(string: "https://example.com")!
+
+        let sharedTask = URLSession.shared.dataTask(with: url)
+        XCTAssertTrue(sharedTask.needsTaskProxy, "URLSession.shared, no task delegate")
+
+        let taskWithDelegate = URLSession.shared.dataTask(with: url)
+        taskWithDelegate.delegate = CompletingTaskDelegate()
+        XCTAssertTrue(taskWithDelegate.needsTaskProxy, "task with its own delegate")
+
+        let alreadyProxied = URLSession.shared.dataTask(with: url)
+        alreadyProxied.delegate = ProxyURLSessionTaskDelegate(nil)
+        XCTAssertFalse(alreadyProxied.needsTaskProxy, "task delegate is already a proxy")
+
+        let delegateSession = URLSession(
+            configuration: .ephemeral,
+            delegate: CompletingTaskDelegate(),
+            delegateQueue: nil
+        )
+        defer { delegateSession.invalidateAndCancel() }
+        XCTAssertFalse(
+            delegateSession.dataTask(with: url).needsTaskProxy,
+            "session with a delegate"
+        )
+
+        let backgroundSession = URLSession(
+            configuration: .background(withIdentifier: "io.honeycomb.tests.\(UUID().uuidString)")
+        )
+        defer { backgroundSession.invalidateAndCancel() }
+        XCTAssertFalse(
+            backgroundSession.downloadTask(with: url).needsTaskProxy,
+            "background session"
+        )
+    }
+
     /// A wrapped delegate that implements didCompleteWithError must still be called.
     func testForwardsDidCompleteWithErrorToWrappedDelegate() {
         let wrapped = CompletingTaskDelegate()

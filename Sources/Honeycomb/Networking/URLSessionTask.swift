@@ -60,10 +60,21 @@ extension URLSessionTask {
     ///   This is the case for `URLSession.shared` and for sessions created without a delegate
     ///   before `Honeycomb.configure`. These tasks get a proxy as their delegate.
     ///
+    /// Two cases never get a proxy, because URLSession raises an exception when the task delegate
+    /// is set:
+    ///
+    /// - The task delegate is already a proxy. This happens when `resume()` is called again on a
+    ///   running task, and URLSession does not allow the delegate to change after the first
+    ///   `resume()`.
+    /// - The session is a background session, which does not support task delegates.
+    ///
     /// Sessions created with a delegate before `Honeycomb.configure` have no proxy, and their
     /// spans are still not ended.
     @available(tvOS 16.0, iOS 15, macOS 12, watchOS 8, *)
-    private var needsTaskProxy: Bool {
+    var needsTaskProxy: Bool {
+        if delegate is ProxyURLSessionTaskDelegate {
+            return false
+        }
         if delegate != nil {
             return true
         }
@@ -76,7 +87,8 @@ extension URLSessionTask {
         else {
             return false
         }
-        return session.delegate == nil
+        // Only background sessions have an identifier.
+        return session.delegate == nil && session.configuration.identifier == nil
     }
 
     static func swizzle() {
