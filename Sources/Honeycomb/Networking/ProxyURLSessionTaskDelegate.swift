@@ -10,14 +10,20 @@ private var spanKey: UInt8 = 0
 /// But the app may have already attached a delegate to it. So, we need to wrap it and forward
 /// messages.
 ///
-/// This proxy is attached to the URLSession and possibly also the URLSessionTask using swizzled methods.
+/// The swizzled URLSession initializer sets a proxy as the session delegate, and the swizzled
+/// `URLSessionTask.resume()` sets one as the task delegate.
 ///
 internal class ProxyURLSessionTaskDelegate: NSObject, URLSessionTaskDelegate {
     // The original delegate that this proxy replaces.
     private let wrapped: URLSessionTaskDelegate?
 
-    init(_ wrapped: URLSessionTaskDelegate?) {
+    // Whether this proxy is a task delegate that forwards to the session delegate when it wraps
+    // nothing. See forwardingDelegate(for:).
+    private let forwardsToSessionDelegate: Bool
+
+    init(_ wrapped: URLSessionTaskDelegate?, forwardsToSessionDelegate: Bool = false) {
         self.wrapped = wrapped
+        self.forwardsToSessionDelegate = forwardsToSessionDelegate
     }
 
     // Gets the span for a particular task. We have to use an "associated object" because we can't extend URLSessionTask.
@@ -68,6 +74,19 @@ internal class ProxyURLSessionTaskDelegate: NSObject, URLSessionTaskDelegate {
         span.end()
     }
 
+    /// The delegate that a task callback is forwarded to after the span is ended.
+    ///
+    /// This is the wrapped delegate if there is one. A task proxy that wraps nothing forwards to
+    /// the session delegate instead, because URLSession sends a callback that the task delegate
+    /// implements to the task delegate only, so the session delegate would not receive it.
+    /// A session proxy never forwards to the session delegate, which can be the proxy itself.
+    private func forwardingDelegate(for session: URLSession) -> URLSessionTaskDelegate? {
+        if let wrapped {
+            return wrapped
+        }
+        return forwardsToSessionDelegate ? session.delegate as? URLSessionTaskDelegate : nil
+    }
+
     // Because the protocol is full of optional methods, we have to forward requests about which
     // methods are actually implemented.
     override func responds(to aSelector: Selector!) -> Bool {
@@ -94,7 +113,11 @@ internal class ProxyURLSessionTaskDelegate: NSObject, URLSessionTaskDelegate {
     ) {
         ProxyURLSessionTaskDelegate.endSpan(for: task)
 
-        wrapped?.urlSession?(session, task: task, didFinishCollecting: metrics)
+        forwardingDelegate(for: session)?.urlSession?(
+            session,
+            task: task,
+            didFinishCollecting: metrics
+        )
     }
 
     // Called whenever a request completes, successfully or not.
@@ -105,6 +128,10 @@ internal class ProxyURLSessionTaskDelegate: NSObject, URLSessionTaskDelegate {
     ) {
         ProxyURLSessionTaskDelegate.endSpan(for: task, error: error)
 
-        wrapped?.urlSession?(session, task: task, didCompleteWithError: error)
+        forwardingDelegate(for: session)?.urlSession?(
+            session,
+            task: task,
+            didCompleteWithError: error
+        )
     }
 }

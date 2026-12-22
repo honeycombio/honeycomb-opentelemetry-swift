@@ -2,6 +2,8 @@ Honeycomb OpenTelemetry SDK Changelog
 
 ## v.Next
 
+* fix: End and export `URLSession` spans for requests on sessions that Honeycomb's swizzled `URLSession` initializer did not create: `URLSession.shared`, such as `URLSession.shared.data(for:)` and `URLSession.shared.dataTask(with:completionHandler:)`, and sessions created before `Honeycomb.configure`, with or without a delegate. Previously these spans were started but never ended, so they were not exported. On iOS 15 and later, every instrumented task now has a Honeycomb proxy as its delegate, which forwards calls to the app's task or session delegate.
+
 ## 2.7.0
 
 * feat: Add `setURLSessionRequestFilter` to choose which requests Honeycomb's URLSession instrumentation traces, for example to keep a third-party SDK's traffic out of your traces.

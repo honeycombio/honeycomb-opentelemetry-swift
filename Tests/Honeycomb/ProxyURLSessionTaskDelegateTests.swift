@@ -165,6 +165,41 @@ final class ProxyURLSessionTaskDelegateTests: XCTestCase {
         XCTAssertIdentical(proxy.forwardingTarget(for: selector) as? NSObject, wrapped)
     }
 
+    /// A task proxy that wraps nothing stands in front of the session delegate, so the session
+    /// delegate must still receive the callbacks the proxy implements.
+    func testTaskProxyForwardsToSessionDelegateWhenWrappingNothing() {
+        let sessionDelegate = CompletingTaskDelegate()
+        let session = URLSession(
+            configuration: .ephemeral,
+            delegate: sessionDelegate,
+            delegateQueue: nil
+        )
+        let task = session.dataTask(with: URL(string: "https://example.com")!)
+
+        ProxyURLSessionTaskDelegate(nil, forwardsToSessionDelegate: true)
+            .urlSession(session, task: task, didCompleteWithError: nil)
+
+        XCTAssertTrue(sessionDelegate.receivedCompletion)
+        session.invalidateAndCancel()
+    }
+
+    /// A session proxy must not forward to the session delegate. Its session's delegate is the
+    /// proxy itself, or a proxy wrapping it, so forwarding would loop.
+    func testSessionProxyDoesNotForwardToSessionDelegate() {
+        let sessionDelegate = CompletingTaskDelegate()
+        let session = URLSession(
+            configuration: .ephemeral,
+            delegate: sessionDelegate,
+            delegateQueue: nil
+        )
+        let task = session.dataTask(with: URL(string: "https://example.com")!)
+
+        ProxyURLSessionTaskDelegate(nil).urlSession(session, task: task, didCompleteWithError: nil)
+
+        XCTAssertFalse(sessionDelegate.receivedCompletion)
+        session.invalidateAndCancel()
+    }
+
     /// A wrapped delegate that implements didCompleteWithError must still be called.
     func testForwardsDidCompleteWithErrorToWrappedDelegate() {
         let wrapped = CompletingTaskDelegate()
