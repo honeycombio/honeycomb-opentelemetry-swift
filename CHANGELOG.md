@@ -2,7 +2,7 @@ Honeycomb OpenTelemetry SDK Changelog
 
 ## v.Next
 
-* fix: End and export `URLSession` spans for requests made through `URLSession.shared` without a task delegate, such as `URLSession.shared.data(for:)` and `URLSession.shared.dataTask(with:completionHandler:)`. Previously these spans were started but never ended, so they were never sent.
+* fix: End and export `URLSession` spans for tasks whose session has no delegate and that have no task delegate. This covers requests made through `URLSession.shared`, such as `URLSession.shared.data(for:)` and `URLSession.shared.dataTask(with:completionHandler:)`, and through sessions created without a delegate before `Honeycomb.configure`. Previously these spans were started but never ended, so they were not exported.
 
 ## 2.7.0
 
