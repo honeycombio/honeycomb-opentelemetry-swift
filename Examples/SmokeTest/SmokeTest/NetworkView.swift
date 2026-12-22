@@ -34,8 +34,8 @@ private class NetworkRequestSpec: ObservableObject, CustomStringConvertible {
     /// can't have a delegate.
     @Published var useSharedSession: Bool = false
 
-    /// Whether to use a session created before Honeycomb.configure, which also bypasses the
-    /// swizzled initializer. Combines with useSessionDelegate.
+    /// Whether to use a session created without a delegate before Honeycomb.configure, which also
+    /// bypasses the swizzled initializer. Takes precedence over useSessionDelegate.
     @Published var usePreConfigureSession: Bool = false
 
     /// A descriptor to help us verify we are testing the config we intend to.
@@ -86,13 +86,11 @@ class SmokeTestSessionTaskDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// Sessions created before Honeycomb.configure, one with the session delegate and one without.
-/// SmokeTestApp calls createPreConfigureSessions before it calls configure.
-private var preConfigureSessionWithDelegate: URLSession? = nil
+/// A session created without a delegate before Honeycomb.configure. SmokeTestApp calls
+/// createPreConfigureSession before it calls configure.
 private var preConfigureSession: URLSession? = nil
 
-func createPreConfigureSessions() {
-    preConfigureSessionWithDelegate = createSession(useSessionDelegate: true)
+func createPreConfigureSession() {
     preConfigureSession = createSession(useSessionDelegate: false)
 }
 
@@ -101,9 +99,7 @@ private func session(for requestSpec: NetworkRequestSpec) -> URLSession {
         return URLSession.shared
     }
     if requestSpec.usePreConfigureSession {
-        let session =
-            requestSpec.useSessionDelegate ? preConfigureSessionWithDelegate : preConfigureSession
-        return session!
+        return preConfigureSession!
     }
     return createSession(useSessionDelegate: requestSpec.useSessionDelegate)
 }

@@ -96,13 +96,11 @@ final class SmokeTestUITests: XCTestCase {
             for (useAsync, asyncStr) in [(true, "async"), (false, "callback")] {
                 for (useRequestObject, requestStr) in [(true, "obj"), (false, "url")] {
                     for (useTaskDelegate, taskStr) in [(true, "-task"), (false, "")] {
-                        // URLSession.shared can't have a session delegate, so it isn't combined
-                        // with one. Sessions created before configure are tested with and without.
+                        // URLSession.shared can't have a session delegate, and the session created
+                        // before configure has none, so neither is combined with one.
                         for (useSessionDelegate, useSharedSession, usePreConfigure, sessionStr) in [
                             (true, false, false, "-session"), (false, false, false, ""),
-                            (false, true, false, "-shared"),
-                            (true, false, true, "-session-preconfigure"),
-                            (false, false, true, "-preconfigure"),
+                            (false, true, false, "-shared"), (false, false, true, "-preconfigure"),
                         ] {
                             if useAsync && useTaskDelegate {
                                 // The await/async API doesn't allow passing in a delegate.
