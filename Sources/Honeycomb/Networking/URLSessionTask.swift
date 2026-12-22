@@ -31,16 +31,11 @@ extension URLSessionTask {
 
                 ProxyURLSessionTaskDelegate.setSpan(span, for: self)
 
-                // In iOS 15+, it's possible to set a delegate for the task that overrides the delegate for the session.
-                if #available(tvOS 16.0, iOS 15, macOS 12, watchOS 8, *) {
-                    if self.delegate != nil {
-                        self.delegate = ProxyURLSessionTaskDelegate(self.delegate)
-                    } else if sessionHasNoDelegate {
-                        // URLSession.shared, and sessions made before Honeycomb was configured,
-                        // never went through the swizzled initializer, so no proxy would hear this
-                        // task finish. A task delegate is the only way left to end its span.
-                        self.delegate = ProxyURLSessionTaskDelegate(nil)
-                    }
+                // Task delegates require iOS 15 or later.
+                if #available(tvOS 16.0, iOS 15, macOS 12, watchOS 8, *), needsTaskProxy {
+                    // The proxy ends the span and forwards calls to the task's existing
+                    // delegate, if there is one.
+                    self.delegate = ProxyURLSessionTaskDelegate(self.delegate)
                 }
             }
         }
@@ -49,17 +44,39 @@ extension URLSessionTask {
         return _instrumented_resume()
     }
 
-    /// True if the session that made this task has no delegate.
+    /// Whether to set a `ProxyURLSessionTaskDelegate` as this task's delegate.
     ///
-    /// URLSessionTask has no public property for its session, so this reads the private `session`
-    /// key, as opentelemetry-swift's URLSession instrumentation also does. It checks for the getter
-    /// first, because reading a key that doesn't exist raises an exception, and assumes the session
-    /// has a delegate if the getter is gone.
-    private var sessionHasNoDelegate: Bool {
-        guard responds(to: NSSelectorFromString("session")) else {
+    /// URLSession sends task callbacks to the task delegate if it implements them, and otherwise
+    /// to the session delegate. The span is ended in one of these callbacks, so the proxy has to
+    /// be the delegate that receives them:
+    ///
+    /// - Task has a delegate: the task delegate receives the callbacks, so it is wrapped in a
+    ///   proxy.
+    /// - Task has no delegate, session has one: the session delegate receives the callbacks.
+    ///   Sessions created after `Honeycomb.configure` already have a proxy as their delegate,
+    ///   from the swizzled initializer. A proxy on the task would also stop the app's session
+    ///   delegate from receiving these callbacks, so none is set.
+    /// - Neither has a delegate: no proxy receives the callbacks, and the span is never ended.
+    ///   This is the case for `URLSession.shared` and for sessions created without a delegate
+    ///   before `Honeycomb.configure`. These tasks get a proxy as their delegate.
+    ///
+    /// Sessions created with a delegate before `Honeycomb.configure` have no proxy, and their
+    /// spans are still not ended.
+    @available(tvOS 16.0, iOS 15, macOS 12, watchOS 8, *)
+    private var needsTaskProxy: Bool {
+        if delegate != nil {
+            return true
+        }
+        // URLSessionTask has no public property for its session. This reads the private
+        // `session` key, as opentelemetry-swift's URLSession instrumentation does. Reading a
+        // missing key raises an exception, so the getter is checked first. Without it, no proxy
+        // is set, which is the 2.7.0 behavior.
+        guard responds(to: NSSelectorFromString("session")),
+            let session = value(forKey: "session") as? URLSession
+        else {
             return false
         }
-        return (value(forKey: "session") as? URLSession)?.delegate == nil
+        return session.delegate == nil
     }
 
     static func swizzle() {
