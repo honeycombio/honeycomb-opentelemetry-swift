@@ -96,9 +96,13 @@ final class SmokeTestUITests: XCTestCase {
             for (useAsync, asyncStr) in [(true, "async"), (false, "callback")] {
                 for (useRequestObject, requestStr) in [(true, "obj"), (false, "url")] {
                     for (useTaskDelegate, taskStr) in [(true, "-task"), (false, "")] {
-                        // URLSession.shared can't have a session delegate, so it's a third option here.
-                        for (useSessionDelegate, useSharedSession, sessionStr) in [
-                            (true, false, "-session"), (false, true, "-shared"), (false, false, ""),
+                        // URLSession.shared can't have a session delegate, so it isn't combined
+                        // with one. Sessions created before configure are tested with and without.
+                        for (useSessionDelegate, useSharedSession, usePreConfigure, sessionStr) in [
+                            (true, false, false, "-session"), (false, false, false, ""),
+                            (false, true, false, "-shared"),
+                            (true, false, true, "-session-preconfigure"),
+                            (false, false, true, "-preconfigure"),
                         ] {
                             if useAsync && useTaskDelegate {
                                 // The await/async API doesn't allow passing in a delegate.
@@ -116,6 +120,7 @@ final class SmokeTestUITests: XCTestCase {
                             app.setToggle("useTaskDelegate", to: useTaskDelegate)
                             app.setToggle("useSessionDelegate", to: useSessionDelegate)
                             app.setToggle("useSharedSession", to: useSharedSession)
+                            app.setToggle("usePreConfigureSession", to: usePreConfigure)
 
                             // Make sure that the request is configured correctly.
                             let requestID =
