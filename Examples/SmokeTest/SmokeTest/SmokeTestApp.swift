@@ -4,6 +4,8 @@ import SwiftUI
 @main
 struct SmokeTestApp: App {
     init() {
+        // This session doesn't go through the URLSession initializer that configure swizzles.
+        createPreConfigureSession()
         do {
             let options = try HoneycombOptions.Builder()
                 .setAPIKey("test-key")

@@ -29,6 +29,15 @@ private class NetworkRequestSpec: ObservableObject, CustomStringConvertible {
     /// Whether to attach a delegate to the URLSession.
     @Published var useSessionDelegate: Bool = false
 
+    /// Whether to use URLSession.shared, which Foundation creates without the initializer that the
+    /// instrumentation swizzles. Takes precedence over useSessionDelegate, since the shared session
+    /// can't have a delegate.
+    @Published var useSharedSession: Bool = false
+
+    /// Whether to use a session created without a delegate before Honeycomb.configure, which also
+    /// bypasses the swizzled initializer. Takes precedence over useSessionDelegate.
+    @Published var usePreConfigureSession: Bool = false
+
     /// A descriptor to help us verify we are testing the config we intend to.
     var description: String {
         let typeStr =
@@ -45,8 +54,11 @@ private class NetworkRequestSpec: ObservableObject, CustomStringConvertible {
         let requestStr = useRequestObject ? "obj" : "url"
         let taskStr = useTaskDelegate ? "-task" : ""
         let sessionStr = useSessionDelegate ? "-session" : ""
+        let sharedStr = useSharedSession ? "-shared" : ""
+        let preConfigureStr = usePreConfigureSession ? "-preconfigure" : ""
 
-        return "\(typeStr)-\(asyncStr)-\(requestStr)\(taskStr)\(sessionStr)"
+        return
+            "\(typeStr)-\(asyncStr)-\(requestStr)\(taskStr)\(sessionStr)\(sharedStr)\(preConfigureStr)"
     }
 }
 
@@ -72,6 +84,24 @@ class SmokeTestSessionTaskDelegate: NSObject, URLSessionTaskDelegate {
     ) {
         self.wasCalled = true
     }
+}
+
+/// A session created without a delegate before Honeycomb.configure. SmokeTestApp calls
+/// createPreConfigureSession before it calls configure.
+private var preConfigureSession: URLSession? = nil
+
+func createPreConfigureSession() {
+    preConfigureSession = createSession(useSessionDelegate: false)
+}
+
+private func session(for requestSpec: NetworkRequestSpec) -> URLSession {
+    if requestSpec.useSharedSession {
+        return URLSession.shared
+    }
+    if requestSpec.usePreConfigureSession {
+        return preConfigureSession!
+    }
+    return createSession(useSessionDelegate: requestSpec.useSessionDelegate)
 }
 
 private func createSession(useSessionDelegate: Bool) -> URLSession {
@@ -102,7 +132,7 @@ private func doNetworkRequest(_ requestSpec: NetworkRequestSpec) async -> String
     guard let url = URL(string: requestSpec.address) else {
         return "invalid url"
     }
-    let session = createSession(useSessionDelegate: requestSpec.useSessionDelegate)
+    let session = session(for: requestSpec)
     let request = URLRequest(url: url)
 
     do {
@@ -296,6 +326,14 @@ struct NetworkView: SwiftUI.View {
                 Text("Use a session delegate")
             }
             .accessibilityIdentifier("useSessionDelegate")
+            Toggle(isOn: $request.useSharedSession) {
+                Text("Use URLSession.shared")
+            }
+            .accessibilityIdentifier("useSharedSession")
+            Toggle(isOn: $request.usePreConfigureSession) {
+                Text("Use a session created before configure")
+            }
+            .accessibilityIdentifier("usePreConfigureSession")
 
             Button(action: {
                 responseSummary = "..."

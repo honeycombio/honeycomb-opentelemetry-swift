@@ -96,11 +96,12 @@ final class SmokeTestUITests: XCTestCase {
             for (useAsync, asyncStr) in [(true, "async"), (false, "callback")] {
                 for (useRequestObject, requestStr) in [(true, "obj"), (false, "url")] {
                     for (useTaskDelegate, taskStr) in [(true, "-task"), (false, "")] {
-                        for (useSessionDelegate, sessionStr) in [(true, "-session"), (false, "")] {
-                            if useAsync && useTaskDelegate {
-                                // The await/async API doesn't allow passing in a delegate.
-                                continue
-                            }
+                        // URLSession.shared can't have a session delegate, and the session created
+                        // before configure has none, so neither is combined with one.
+                        for (useSessionDelegate, useSharedSession, usePreConfigure, sessionStr) in [
+                            (true, false, false, "-session"), (false, false, false, ""),
+                            (false, true, false, "-shared"), (false, false, true, "-preconfigure"),
+                        ] {
                             if requestType == "Upload" && !useRequestObject {
                                 // Using only a URL with an upload request doesn't really make sense.
                                 continue
@@ -112,6 +113,8 @@ final class SmokeTestUITests: XCTestCase {
                             app.setToggle("useRequestObject", to: useRequestObject)
                             app.setToggle("useTaskDelegate", to: useTaskDelegate)
                             app.setToggle("useSessionDelegate", to: useSessionDelegate)
+                            app.setToggle("useSharedSession", to: useSharedSession)
+                            app.setToggle("usePreConfigureSession", to: usePreConfigure)
 
                             // Make sure that the request is configured correctly.
                             let requestID =
