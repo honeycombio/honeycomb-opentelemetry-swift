@@ -339,10 +339,10 @@ mk_diag_attr() {
 
 @test "URLSession attributes are correct" {
   result=$(attribute_for_span_key "io.honeycomb.urlsession" GET http.response.status_code int | uniq -c)
-  assert_equal "$result" '  100 "200"'
+  assert_equal "$result" ' 100 "200"'
 
   result=$(attribute_for_span_key "io.honeycomb.urlsession" GET server.address string | uniq -c)
-  assert_equal "$result" '  100 "localhost"'
+  assert_equal "$result" ' 100 "localhost"'
 }
 
 # Spans from the URLSession scope whose url.full contains a string.
