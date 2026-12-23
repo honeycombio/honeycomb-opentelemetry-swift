@@ -109,10 +109,6 @@ final class SmokeTestUITests: XCTestCase {
                             (false, false, true, false, "-preconfigure"),
                             (false, false, false, true, "-plainsession"),
                         ] {
-                            if useAsync && useTaskDelegate {
-                                // The await/async API doesn't allow passing in a delegate.
-                                continue
-                            }
                             if requestType == "Upload" && !useRequestObject {
                                 // Using only a URL with an upload request doesn't really make sense.
                                 continue

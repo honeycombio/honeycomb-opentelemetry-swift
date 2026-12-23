@@ -239,11 +239,21 @@ mk_diag_attr() {
 "data-async-obj-preconfigure"
 "data-async-obj-session"
 "data-async-obj-shared"
+"data-async-obj-task"
+"data-async-obj-task-plainsession"
+"data-async-obj-task-preconfigure"
+"data-async-obj-task-session"
+"data-async-obj-task-shared"
 "data-async-url"
 "data-async-url-plainsession"
 "data-async-url-preconfigure"
 "data-async-url-session"
 "data-async-url-shared"
+"data-async-url-task"
+"data-async-url-task-plainsession"
+"data-async-url-task-preconfigure"
+"data-async-url-task-session"
+"data-async-url-task-shared"
 "data-callback-obj"
 "data-callback-obj-plainsession"
 "data-callback-obj-preconfigure"
@@ -269,11 +279,21 @@ mk_diag_attr() {
 "download-async-obj-preconfigure"
 "download-async-obj-session"
 "download-async-obj-shared"
+"download-async-obj-task"
+"download-async-obj-task-plainsession"
+"download-async-obj-task-preconfigure"
+"download-async-obj-task-session"
+"download-async-obj-task-shared"
 "download-async-url"
 "download-async-url-plainsession"
 "download-async-url-preconfigure"
 "download-async-url-session"
 "download-async-url-shared"
+"download-async-url-task"
+"download-async-url-task-plainsession"
+"download-async-url-task-preconfigure"
+"download-async-url-task-session"
+"download-async-url-task-shared"
 "download-callback-obj"
 "download-callback-obj-plainsession"
 "download-callback-obj-preconfigure"
@@ -299,6 +319,11 @@ mk_diag_attr() {
 "upload-async-obj-preconfigure"
 "upload-async-obj-session"
 "upload-async-obj-shared"
+"upload-async-obj-task"
+"upload-async-obj-task-plainsession"
+"upload-async-obj-task-preconfigure"
+"upload-async-obj-task-session"
+"upload-async-obj-task-shared"
 "upload-callback-obj"
 "upload-callback-obj-plainsession"
 "upload-callback-obj-preconfigure"
@@ -314,10 +339,10 @@ mk_diag_attr() {
 
 @test "URLSession attributes are correct" {
   result=$(attribute_for_span_key "io.honeycomb.urlsession" GET http.response.status_code int | uniq -c)
-  assert_equal "$result" '  75 "200"'
+  assert_equal "$result" '  100 "200"'
 
   result=$(attribute_for_span_key "io.honeycomb.urlsession" GET server.address string | uniq -c)
-  assert_equal "$result" '  75 "localhost"'
+  assert_equal "$result" '  100 "localhost"'
 }
 
 # Spans from the URLSession scope whose url.full contains a string.
