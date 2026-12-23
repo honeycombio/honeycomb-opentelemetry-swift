@@ -56,25 +56,28 @@ extension URLSessionTask {
 
     /// Whether to set a `ProxyURLSessionTaskDelegate` as this task's delegate.
     ///
-    /// URLSession sends task callbacks to the task delegate if it implements them, and otherwise
-    /// to the session delegate. The span is ended in one of these callbacks, so the proxy has to
-    /// be the delegate that receives them:
+    /// The span is ended in `urlSession(_:task:didFinishCollecting:)` or
+    /// `urlSession(_:task:didCompleteWithError:)`. URLSession calls a task callback on the task
+    /// delegate if the task delegate implements it, and otherwise on the session delegate. So a
+    /// task gets a proxy unless its session delegate already implements one of these callbacks:
     ///
-    /// - Task has a delegate: the task delegate receives the callbacks, so it is wrapped in a
-    ///   proxy.
-    /// - Task has no delegate, session has one: the session delegate receives the callbacks.
-    ///   Sessions created after `Honeycomb.configure` already have a proxy as their delegate,
-    ///   from the swizzled initializer. A proxy on the task would also stop the app's session
-    ///   delegate from receiving these callbacks, so none is set.
-    /// - Neither has a delegate: no proxy receives the callbacks, and the span is never ended.
-    ///   This is the case for `URLSession.shared` and for sessions created without a delegate
-    ///   before `Honeycomb.configure`. These tasks get a proxy as their delegate.
+    /// - Task has a delegate: the task delegate is wrapped in a proxy, which ends the span and
+    ///   forwards the callbacks to it.
+    /// - Session delegate implements one of the callbacks: no proxy is set. Sessions created after
+    ///   `Honeycomb.configure` with no delegate or with a `URLSessionTaskDelegate` have a proxy as
+    ///   their delegate, from the swizzled initializer, and that proxy ends the span. A task proxy
+    ///   would also stop the app's session delegate from receiving the callbacks it implements.
+    ///   Sessions created before `Honeycomb.configure` with such a delegate have no proxy, and
+    ///   their spans are still not ended.
+    /// - Session has no delegate, or a delegate that implements neither callback: the task gets a
+    ///   proxy, which wraps no delegate and implements only those two callbacks, so the session
+    ///   delegate still receives every callback it implements. This is the case for
+    ///   `URLSession.shared`, for sessions created without a delegate before `Honeycomb.configure`,
+    ///   and for session delegates that conform only to `URLSessionDelegate`, which the swizzled
+    ///   initializer does not wrap.
     ///
     /// Tasks in a background session never get a proxy, because background sessions do not
     /// support task delegates, and URLSession raises an exception if one is set.
-    ///
-    /// Sessions created with a delegate before `Honeycomb.configure` have no proxy, and their
-    /// spans are still not ended.
     @available(tvOS 15, iOS 15, macOS 12, watchOS 8, *)
     var needsTaskProxy: Bool {
         if delegate != nil {
@@ -90,7 +93,20 @@ extension URLSessionTask {
             return false
         }
         // Only background sessions have an identifier.
-        return session.delegate == nil && session.configuration.identifier == nil
+        guard session.configuration.identifier == nil else {
+            return false
+        }
+        guard let sessionDelegate = session.delegate else {
+            return true
+        }
+        let sessionDelegateImplementsEndCallback =
+            sessionDelegate.responds(
+                to: #selector(URLSessionTaskDelegate.urlSession(_:task:didFinishCollecting:))
+            )
+            || sessionDelegate.responds(
+                to: #selector(URLSessionTaskDelegate.urlSession(_:task:didCompleteWithError:))
+            )
+        return !sessionDelegateImplementsEndCallback
     }
 
     static func swizzle() {
