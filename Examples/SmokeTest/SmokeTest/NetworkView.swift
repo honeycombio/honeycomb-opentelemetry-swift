@@ -319,7 +319,7 @@ struct NetworkView: SwiftUI.View {
     var body: some SwiftUI.View {
         VStack(
             alignment: .center,
-            spacing: 20.0
+            spacing: 10.0
         ) {
             Image(systemName: "globe")
                 .imageScale(.large)
