@@ -38,6 +38,11 @@ private class NetworkRequestSpec: ObservableObject, CustomStringConvertible {
     /// bypasses the swizzled initializer. Takes precedence over useSessionDelegate.
     @Published var usePreConfigureSession: Bool = false
 
+    /// Whether to attach a delegate that conforms only to URLSessionDelegate, not to
+    /// URLSessionTaskDelegate, as TLS pinning code often does. The swizzled initializer can't wrap
+    /// it in a proxy. Takes precedence over useSessionDelegate.
+    @Published var usePlainSessionDelegate: Bool = false
+
     /// A descriptor to help us verify we are testing the config we intend to.
     var description: String {
         let typeStr =
@@ -56,9 +61,10 @@ private class NetworkRequestSpec: ObservableObject, CustomStringConvertible {
         let sessionStr = useSessionDelegate ? "-session" : ""
         let sharedStr = useSharedSession ? "-shared" : ""
         let preConfigureStr = usePreConfigureSession ? "-preconfigure" : ""
+        let plainSessionStr = usePlainSessionDelegate ? "-plainsession" : ""
 
         return
-            "\(typeStr)-\(asyncStr)-\(requestStr)\(taskStr)\(sessionStr)\(sharedStr)\(preConfigureStr)"
+            "\(typeStr)-\(asyncStr)-\(requestStr)\(taskStr)\(sessionStr)\(sharedStr)\(preConfigureStr)\(plainSessionStr)"
     }
 }
 
@@ -86,6 +92,20 @@ class SmokeTestSessionTaskDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// A delegate that conforms only to URLSessionDelegate and handles authentication challenges for the
+/// whole session, as TLS pinning code does.
+class SmokeTestPlainSessionDelegate: NSObject, URLSessionDelegate {
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        completionHandler(.performDefaultHandling, nil)
+    }
+}
+
+var plainSessionDelegate = SmokeTestPlainSessionDelegate()
+
 /// A session created without a delegate before Honeycomb.configure. SmokeTestApp calls
 /// createPreConfigureSession before it calls configure.
 private var preConfigureSession: URLSession? = nil
@@ -100,6 +120,13 @@ private func session(for requestSpec: NetworkRequestSpec) -> URLSession {
     }
     if requestSpec.usePreConfigureSession {
         return preConfigureSession!
+    }
+    if requestSpec.usePlainSessionDelegate {
+        return URLSession(
+            configuration: URLSessionConfiguration.default,
+            delegate: plainSessionDelegate,
+            delegateQueue: OperationQueue.main
+        )
     }
     return createSession(useSessionDelegate: requestSpec.useSessionDelegate)
 }
@@ -334,6 +361,10 @@ struct NetworkView: SwiftUI.View {
                 Text("Use a session created before configure")
             }
             .accessibilityIdentifier("usePreConfigureSession")
+            Toggle(isOn: $request.usePlainSessionDelegate) {
+                Text("Use a URLSessionDelegate-only session delegate")
+            }
+            .accessibilityIdentifier("usePlainSessionDelegate")
 
             Button(action: {
                 responseSummary = "..."

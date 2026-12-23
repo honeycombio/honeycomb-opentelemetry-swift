@@ -41,6 +41,18 @@ private class CompletingTaskDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// Conforms only to URLSessionDelegate, as TLS pinning code often does, so the swizzled initializer
+/// can't wrap it in a proxy.
+private class PlainSessionDelegate: NSObject, URLSessionDelegate {
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        completionHandler(.performDefaultHandling, nil)
+    }
+}
+
 /// Collects exported spans under a lock. SimpleSpanProcessor exports on the URLSession delegate
 /// queue while the test polls from the main run loop, and InMemoryExporter's array is unguarded.
 private final class LockedExporter: SpanExporter {
@@ -375,8 +387,11 @@ final class URLSessionTaskResumeTests: XCTestCase {
 
     /// A session made by Foundation's own initializer, with no proxy as its delegate, like a session
     /// created before Honeycomb.configure. The swizzle is installed, so _init calls the original.
-    private func sessionWithoutProxy(_ configuration: URLSessionConfiguration) -> URLSession {
-        URLSession._init(configuration: configuration, delegate: nil, delegateQueue: nil)
+    private func sessionWithoutProxy(
+        _ configuration: URLSessionConfiguration,
+        delegate: URLSessionDelegate? = nil
+    ) -> URLSession {
+        URLSession._init(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }
 
     private func exportedSpans(for url: URL) -> [SpanData] {
@@ -407,6 +422,21 @@ final class URLSessionTaskResumeTests: XCTestCase {
     func testEndsSpanForSharedSessionTask() {
         let url = URL(string: "http://127.0.0.1:1/shared")!
         URLSession.shared.dataTask(with: url) { _, _, _ in }.resume()
+
+        XCTAssertEqual(waitForSpans(for: url).count, 1)
+    }
+
+    /// A session delegate that conforms only to URLSessionDelegate is not wrapped in a proxy, and it
+    /// doesn't implement the callbacks that end the span, so the task needs a proxy.
+    func testEndsSpanForSessionWithPlainSessionDelegate() {
+        let url = URL(string: "http://127.0.0.1:1/plain-session-delegate")!
+        let session = URLSession(
+            configuration: .ephemeral,
+            delegate: PlainSessionDelegate(),
+            delegateQueue: nil
+        )
+        defer { session.finishTasksAndInvalidate() }
+        session.dataTask(with: url) { _, _, _ in }.resume()
 
         XCTAssertEqual(waitForSpans(for: url).count, 1)
     }
@@ -445,6 +475,13 @@ final class URLSessionTaskResumeTests: XCTestCase {
         let proxiedSession = URLSession(configuration: .ephemeral)
         defer { proxiedSession.invalidateAndCancel() }
         XCTAssertFalse(proxiedSession.dataTask(with: url).needsTaskProxy, "session with a proxy")
+
+        let completingSession = sessionWithoutProxy(.ephemeral, delegate: CompletingTaskDelegate())
+        defer { completingSession.invalidateAndCancel() }
+        XCTAssertFalse(
+            completingSession.dataTask(with: url).needsTaskProxy,
+            "session delegate that implements didCompleteWithError"
+        )
 
         let backgroundSession = sessionWithoutProxy(
             .background(withIdentifier: "io.honeycomb.tests.\(UUID().uuidString)")

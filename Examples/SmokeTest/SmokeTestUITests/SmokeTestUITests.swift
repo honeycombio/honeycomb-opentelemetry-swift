@@ -96,11 +96,18 @@ final class SmokeTestUITests: XCTestCase {
             for (useAsync, asyncStr) in [(true, "async"), (false, "callback")] {
                 for (useRequestObject, requestStr) in [(true, "obj"), (false, "url")] {
                     for (useTaskDelegate, taskStr) in [(true, "-task"), (false, "")] {
-                        // URLSession.shared can't have a session delegate, and the session created
-                        // before configure has none, so neither is combined with one.
-                        for (useSessionDelegate, useSharedSession, usePreConfigure, sessionStr) in [
-                            (true, false, false, "-session"), (false, false, false, ""),
-                            (false, true, false, "-shared"), (false, false, true, "-preconfigure"),
+                        // URLSession.shared can't have a session delegate, the session created before
+                        // configure has none, and the plain session delegate replaces the
+                        // URLSessionTaskDelegate one, so none of them is combined with it.
+                        for (
+                            useSessionDelegate, useSharedSession, usePreConfigure, usePlain,
+                            sessionStr
+                        ) in [
+                            (true, false, false, false, "-session"),
+                            (false, false, false, false, ""),
+                            (false, true, false, false, "-shared"),
+                            (false, false, true, false, "-preconfigure"),
+                            (false, false, false, true, "-plainsession"),
                         ] {
                             if useAsync && useTaskDelegate {
                                 // The await/async API doesn't allow passing in a delegate.
@@ -119,6 +126,7 @@ final class SmokeTestUITests: XCTestCase {
                             app.setToggle("useSessionDelegate", to: useSessionDelegate)
                             app.setToggle("useSharedSession", to: useSharedSession)
                             app.setToggle("usePreConfigureSession", to: usePreConfigure)
+                            app.setToggle("usePlainSessionDelegate", to: usePlain)
 
                             // Make sure that the request is configured correctly.
                             let requestID =
